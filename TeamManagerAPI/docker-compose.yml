@@ -1,0 +1,104 @@
+services:
+  mysql-master:
+    image: mysql:8.0
+    container_name: teammanager-mysql-master
+    restart: always
+    command:
+      - --server-id=1
+      - --log-bin=mysql-bin
+      - --binlog-do-db=teamflow
+    environment:
+      MYSQL_ROOT_PASSWORD: root123
+      MYSQL_DATABASE: teamflow
+    ports:
+      - "3307:3306"
+    volumes:
+      - mysql-master-data:/var/lib/mysql
+
+  mysql-slave:
+    image: mysql:8.0
+    container_name: teammanager-mysql-slave
+    restart: always
+    command:
+      - --server-id=2
+      - --relay-log=mysql-relay-bin
+      - --read-only=1
+    environment:
+      MYSQL_ROOT_PASSWORD: root123
+      MYSQL_DATABASE: teamflow
+    ports:
+      - "3308:3306"
+    volumes:
+      - mysql-slave-data:/var/lib/mysql
+    depends_on:
+      - mysql-master
+
+  phpmyadmin:
+    image: phpmyadmin/phpmyadmin
+    container_name: teammanager-phpmyadmin
+    restart: always
+    ports:
+      - "8081:80"
+    environment:
+      PMA_HOSTS: mysql-master,mysql-slave
+      MYSQL_ROOT_PASSWORD: root123
+
+  webapp:
+    build: .
+    depends_on:
+      - mysql-master
+      - redis
+      - elasticsearch
+      - mailhog
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ConnectionStrings__DefaultConnection: "server=mysql-master;port=3306;database=teamflow;user=root;password=root123"
+      ASPNETCORE_URLS: "http://+:8080"
+
+  nginx:
+    image: nginx:latest
+    container_name: teammanager-nginx
+    depends_on:
+      - webapp
+    ports:
+      - "8080:80"
+      - "8443:443"
+    volumes:
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf
+      - ./nginx/certs:/etc/nginx/certs
+
+  mailhog:
+    image: mailhog/mailhog
+    container_name: teammanager-mailhog
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.13.4
+    container_name: teammanager-elasticsearch
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+    ports:
+      - "9200:9200"
+
+  kibana:
+    image: docker.elastic.co/kibana/kibana:8.13.4
+    container_name: teammanager-kibana
+    depends_on:
+      - elasticsearch
+    environment:
+      ELASTICSEARCH_HOSTS: http://elasticsearch:9200
+    ports:
+      - "5601:5601"
+
+  redis:
+    image: redis:latest
+    container_name: teammanager-redis
+    ports:
+      - "6379:6379"
+
+volumes:
+  mysql-master-data:
+  mysql-slave-data:
